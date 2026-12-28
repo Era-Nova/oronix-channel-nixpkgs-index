@@ -46,7 +46,8 @@
             mkdir -p "$out"
             cp "$channelJsonPath" "$out/channel.json"
             cp "$nixpkgsJsonPath" "$out/nixpkgs.json"
-            cp ${index} "$out/index.tsv"
+            # Compressed so the store paths it lists never become references of the root.
+            gzip -9n < ${index} > "$out/index.tsv.gz"
           '';
 
       packages.${system}.nix-eval-jobs = pkgs.nix-eval-jobs;

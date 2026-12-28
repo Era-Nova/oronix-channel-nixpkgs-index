@@ -33,7 +33,7 @@ pointer is not signed; the client trusts the root only through its signature.
 ```
 channel.json     { schemaVersion, channel, seq, system }; seq is the commit time of the revision
 nixpkgs.json     { branch, rev, narHash, glibc }
-index.tsv        attribute, package name, version, description, store path; one line per attribute
+index.tsv.gz     attribute, package name, version, description, store path; one line per attribute
 ```
 
 The store path is the first output in `meta.outputsToInstall`. The index depends only on the
@@ -42,4 +42,5 @@ cache.nixos.org before installing. A wrong line cannot install anything unsigned
 still has to come from cache.nixos.org with its signature, and anyone can evaluate the revision
 and compare.
 
-The root is input-addressed, so a client accepts it only with the channel signature.
+The root is input-addressed, so a client accepts it only with the channel signature. It has no
+references: the index is compressed so the paths it lists are not scanned as references.
