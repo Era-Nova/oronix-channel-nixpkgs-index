@@ -1,19 +1,19 @@
 """Builds the index of a nixpkgs revision from nix-eval-jobs output.
 
-One row per evaluated attribute: attribute, version, description, store path, sorted by
-attribute. The index depends only on the revision; whether cache.nixos.org already serves a
+One row per evaluated attribute: attribute, package name, version, description, store path,
+sorted by attribute. The index depends only on the revision; whether cache.nixos.org already serves a
 path is checked by the client when it installs.
 """
 import json
 import sys
 
 
-def parse_version(name):
+def parse_drv_name(name):
     # builtins.parseDrvName: the version starts after the first dash not followed by a letter.
     for i, c in enumerate(name):
         if c == "-" and i + 1 < len(name) and not name[i + 1].isalpha():
-            return name[i + 1:]
-    return ""
+            return name[:i], name[i + 1:]
+    return name, ""
 
 
 def installed_path(job):
@@ -32,7 +32,8 @@ def main():
             if "error" in job or not job.get("outputs") or job["attr"].startswith("tests."):
                 continue
             desc = (job.get("meta") or {}).get("description") or ""
-            rows[job["attr"]] = (parse_version(job["name"]), " ".join(desc.split()), installed_path(job))
+            pname, version = parse_drv_name(job["name"])
+            rows[job["attr"]] = (pname, version, " ".join(desc.split()), installed_path(job))
     with open(out_file, "w") as f:
         for attr in sorted(rows):
             f.write("\t".join((attr,) + rows[attr]) + "\n")

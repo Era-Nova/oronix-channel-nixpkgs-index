@@ -33,7 +33,7 @@ pointer is not signed; the client trusts the root only through its signature.
 ```
 channel.json     { schemaVersion, channel, seq, system }; seq is the commit time of the revision
 nixpkgs.json     { branch, rev, narHash, glibc }
-index.tsv.zst    attribute, version, description, store path; one line per attribute
+index.tsv        attribute, package name, version, description, store path; one line per attribute
 ```
 
 The store path is the first output in `meta.outputsToInstall`. The index depends only on the

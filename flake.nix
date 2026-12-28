@@ -23,7 +23,6 @@
         # runCommand keeps the channel root input-addressed, so clients accept it only with the channel signature.
         pkgs.runCommand "oronix-channel-nixpkgs-index-${builtins.substring 0 12 rev}"
           {
-            nativeBuildInputs = [ pkgs.zstd ];
             channelJson = builtins.toJSON {
               schemaVersion = 1;
               channel = "nixpkgs-index";
@@ -47,7 +46,7 @@
             mkdir -p "$out"
             cp "$channelJsonPath" "$out/channel.json"
             cp "$nixpkgsJsonPath" "$out/nixpkgs.json"
-            zstd -19 -q ${index} -o "$out/index.tsv.zst"
+            cp ${index} "$out/index.tsv"
           '';
 
       packages.${system}.nix-eval-jobs = pkgs.nix-eval-jobs;
