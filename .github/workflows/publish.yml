@@ -74,9 +74,9 @@ jobs:
         if: env.INDEXED == 'false' || github.event_name == 'pull_request'
         run: |
           set -euo pipefail
-          meta=$(nix flake metadata --json "github:NixOS/nixpkgs/$REV")
-          src=$(jq -r .path <<< "$meta")
-          narHash=$(jq -r .locked.narHash <<< "$meta")
+          meta=$(nix flake prefetch --json "github:NixOS/nixpkgs/$REV")
+          src=$(jq -r .storePath <<< "$meta")
+          narHash=$(jq -r .hash <<< "$meta")
           lastModified=$(jq -r .locked.lastModified <<< "$meta")
           glibc=$(nix eval --raw --impure --expr "(import $src { system = \"$SYSTEM\"; }).glibc.version")
           # Workers are replaced once they pass the memory limit, which bounds the evaluation of all of nixpkgs.
