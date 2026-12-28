@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       rev:
-        description: nixpkgs commit to index (default: the head of the followed branch)
+        description: "nixpkgs commit to index; empty indexes the head of the followed branch"
         required: false
 
 permissions:
