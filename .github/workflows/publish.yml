@@ -1,0 +1,144 @@
+name: Publish
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      rev:
+        description: nixpkgs commit to index (default: the head of the followed branch)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  CACHE: oronix-channel-nixpkgs-index
+  SYSTEM: aarch64-linux
+  BRANCH: nixos-unstable
+  KEEP: 30
+  CHANNEL_KEY: oronix-channel-nixpkgs-index.cachix.org-1:RBZoWmFH4bEEuK/cUKSMI2imLAUHt/PUETgbBF4IhF8=
+  NIXOS_KEY: cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve revision
+        env:
+          INPUT_REV: ${{ github.event.inputs.rev }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_REV" ]; then
+            rev=$INPUT_REV
+            latest=false
+          else
+            rev=$(curl -fsSL "https://channels.nixos.org/$BRANCH/git-revision")
+            latest=true
+          fi
+          [[ $rev =~ ^[0-9a-f]{40}$ ]] || { echo "not a commit: $rev" >&2; exit 1; }
+          indexed=false
+          if git fetch -q --depth 1 origin pointer:refs/remotes/origin/pointer 2>/dev/null \
+            && git cat-file -e "origin/pointer:$SYSTEM/$rev" 2>/dev/null; then
+            indexed=true
+          fi
+          { echo "REV=$rev"; echo "LATEST=$latest"; echo "INDEXED=$indexed"; } >> "$GITHUB_ENV"
+          echo "$BRANCH $rev indexed=$indexed" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: cachix/install-nix-action@v32
+        if: env.INDEXED == 'false' || github.event_name == 'pull_request'
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - uses: cachix/cachix-action@v18
+        if: env.INDEXED == 'false' || github.event_name == 'pull_request'
+        with:
+          name: ${{ env.CACHE }}
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: true
+
+      - name: Index
+        if: env.INDEXED == 'false' || github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          meta=$(nix flake metadata --json "github:NixOS/nixpkgs/$REV")
+          src=$(jq -r .path <<< "$meta")
+          narHash=$(jq -r .locked.narHash <<< "$meta")
+          lastModified=$(jq -r .locked.lastModified <<< "$meta")
+          glibc=$(nix eval --raw --impure --expr "(import $src { system = \"$SYSTEM\"; }).glibc.version")
+          # Workers are replaced once they pass the memory limit, which bounds the evaluation of all of nixpkgs.
+          nix run .#nix-eval-jobs -- --workers 3 --max-memory-size 3072 --meta \
+            --expr "import $src { system = \"$SYSTEM\"; config.allowAliases = false; }" \
+            > "$RUNNER_TEMP/jobs.jsonl" 2> "$RUNNER_TEMP/eval.log"
+          python3 tools/index.py "$RUNNER_TEMP/jobs.jsonl" "$RUNNER_TEMP/index.tsv" | tee -a "$GITHUB_STEP_SUMMARY"
+          root=$(nix build --no-link --print-out-paths --impure --expr "
+            (builtins.getFlake \"git+file://$PWD\").lib.$SYSTEM.mkRoot {
+              branch = \"$BRANCH\";
+              rev = \"$REV\";
+              narHash = \"$narHash\";
+              lastModified = $lastModified;
+              glibc = \"$glibc\";
+              index = $RUNNER_TEMP/index.tsv;
+            }")
+          echo "ROOT=$root" >> "$GITHUB_ENV"
+
+      - name: Push
+        if: env.INDEXED == 'false' && github.event_name != 'pull_request'
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          CACHIX_SIGNING_KEY: ${{ secrets.CACHIX_SIGNING_KEY }}
+        run: cachix push "$CACHE" "$ROOT"
+
+      # Fetches the root the way a client does before the pointer advertises it.
+      - name: Client fetch
+        if: env.INDEXED == 'false' && github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          client="local?root=$RUNNER_TEMP/client"
+          nix build --store "$client" --max-jobs 0 --no-link \
+            --option trusted-public-keys "$CHANNEL_KEY" \
+            --option substituters "https://$CACHE.cachix.org" "$ROOT"
+          nix path-info --store "$client" --json --json-format 1 "$ROOT" \
+            | python3 -c 'import json,sys; assert next(iter(json.load(sys.stdin).values()))["ca"] is None'
+
+      - name: Publish pointer
+        if: env.INDEXED == 'false' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          remote="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          dir="$RUNNER_TEMP/pointer"
+          if git ls-remote --exit-code -q "$remote" pointer; then
+            git clone -q --branch pointer --single-branch "$remote" "$dir"
+          else
+            git init -q -b pointer "$dir"
+          fi
+          git -C "$dir" config user.name github-actions
+          git -C "$dir" config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          mkdir -p "$dir/$SYSTEM"
+          echo "$ROOT" > "$dir/$SYSTEM/$REV"
+          if [ "$LATEST" = true ]; then echo "$ROOT" > "$dir/$SYSTEM/latest"; fi
+          git -C "$dir" add -A
+          git -C "$dir" commit -qm "$SYSTEM/$REV: $ROOT"
+          # Keeps the most recently indexed revisions.
+          git -C "$dir" log --diff-filter=A --name-only --format= -- "$SYSTEM" \
+            | grep -v "/latest$" | awk '!seen[$0]++' \
+            | while read -r f; do [ -e "$dir/$f" ] && echo "$f"; done \
+            | tail -n +$((KEEP + 1)) | xargs -r git -C "$dir" rm -q --
+          git -C "$dir" diff --cached --quiet || git -C "$dir" commit -qm "$SYSTEM: keep $KEEP revisions"
+          git -C "$dir" push -q "$remote" pointer
+          echo "pointer: $SYSTEM/$REV -> $ROOT (latest=$LATEST)" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,44 @@
+# oronix-channel-nixpkgs-index
+
+Index of the `aarch64-linux` packages of nixpkgs (`nixos-unstable`) that cache.nixos.org serves,
+so Oronix can install a nixpkgs package by store path without evaluating nixpkgs on the phone.
+
+CI checks the head of `nixos-unstable` every hour. For each new revision it evaluates nixpkgs
+with `nix-eval-jobs`, keeps the attributes whose installed output has a narinfo on
+cache.nixos.org, and pushes the channel root to the self-signed Cachix cache
+`oronix-channel-nixpkgs-index`. Running the workflow by hand with a `rev` input indexes an
+older revision.
+
+Public signing key:
+
+```
+oronix-channel-nixpkgs-index.cachix.org-1:RBZoWmFH4bEEuK/cUKSMI2imLAUHt/PUETgbBF4IhF8=
+```
+
+## Pointer
+
+The `pointer` branch holds the store path of each channel root:
+
+```
+https://raw.githubusercontent.com/Era-Nova/oronix-channel-nixpkgs-index/pointer/aarch64-linux/<rev>
+https://raw.githubusercontent.com/Era-Nova/oronix-channel-nixpkgs-index/pointer/aarch64-linux/latest
+```
+
+`<rev>` is the full nixpkgs commit; the 30 most recently indexed revisions are kept, and a
+missing file means the revision has no index. `latest` follows the head of `nixos-unstable`.
+CI writes a pointer only after fetching the root back with only the channel key trusted. The
+pointer is not signed; the client trusts the root only through its signature.
+
+## Layout of the channel root
+
+```
+channel.json     { schemaVersion, channel, seq, system }; seq is the commit time of the revision
+nixpkgs.json     { branch, rev, narHash, glibc }
+index.tsv.zst    attribute, version, description, store path; one line per attribute
+```
+
+The store path is the first output in `meta.outputsToInstall`. A wrong line cannot install
+anything unsigned: the path still has to come from cache.nixos.org with its signature, and
+anyone can evaluate the revision and compare.
+
+The root is input-addressed, so a client accepts it only with the channel signature.
