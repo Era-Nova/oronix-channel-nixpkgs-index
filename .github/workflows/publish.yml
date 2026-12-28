@@ -25,7 +25,6 @@ env:
   BRANCH: nixos-unstable
   KEEP: 30
   CHANNEL_KEY: oronix-channel-nixpkgs-index.cachix.org-1:RBZoWmFH4bEEuK/cUKSMI2imLAUHt/PUETgbBF4IhF8=
-  NIXOS_KEY: cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
 
 jobs:
   publish:

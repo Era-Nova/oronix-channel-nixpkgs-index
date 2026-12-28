@@ -1,11 +1,10 @@
 # oronix-channel-nixpkgs-index
 
-Index of the `aarch64-linux` packages of nixpkgs (`nixos-unstable`) that cache.nixos.org serves,
-so Oronix can install a nixpkgs package by store path without evaluating nixpkgs on the phone.
+Index of the `aarch64-linux` packages of nixpkgs (`nixos-unstable`), so Oronix can install a
+nixpkgs package by store path without evaluating nixpkgs on the phone.
 
 CI checks the head of `nixos-unstable` every hour. For each new revision it evaluates nixpkgs
-with `nix-eval-jobs`, keeps the attributes whose installed output has a narinfo on
-cache.nixos.org, and pushes the channel root to the self-signed Cachix cache
+with `nix-eval-jobs` and pushes the channel root to the self-signed Cachix cache
 `oronix-channel-nixpkgs-index`. Running the workflow by hand with a `rev` input indexes an
 older revision.
 
@@ -37,8 +36,10 @@ nixpkgs.json     { branch, rev, narHash, glibc }
 index.tsv.zst    attribute, version, description, store path; one line per attribute
 ```
 
-The store path is the first output in `meta.outputsToInstall`. A wrong line cannot install
-anything unsigned: the path still has to come from cache.nixos.org with its signature, and
-anyone can evaluate the revision and compare.
+The store path is the first output in `meta.outputsToInstall`. The index depends only on the
+revision: a path that Hydra has not built yet is listed too, and the client checks its narinfo on
+cache.nixos.org before installing. A wrong line cannot install anything unsigned: the path
+still has to come from cache.nixos.org with its signature, and anyone can evaluate the revision
+and compare.
 
 The root is input-addressed, so a client accepts it only with the channel signature.
